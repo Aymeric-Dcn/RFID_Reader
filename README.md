@@ -1,113 +1,77 @@
-# RFID Attendance System
+# RFID Reader – STM32 + MFRC522
 
-Embedded attendance tracking system based on RFID technology and an STM32 microcontroller.
+**Bare-metal RFID card reader on an STM32F072 (Nucleo), talking to an MFRC522 module over SPI.**
+My part of a school project at Polytech Montpellier: an RFID attendance system built by a team of 7 students (students scan their ID card, attendance is sent over LoRa to the school's system).
 
-This project was developed as an embedded systems project with the objective of designing a complete RFID-based identification system capable of reading student cards, processing attendance data, and communicating information through a wireless link.
-
-> **Note about the repository**
->
-> This repository contains the final version of the project. The initial development phase was carried out outside this Git repository, which is why the commit history only contains the final integration stage rather than the complete development process.
->
-> The original project also included a FreeRTOS-based implementation. However, the FreeRTOS version is not included in this repository.
+> **My role:** the RFID reading part — the MFRC522 driver and the card identification sequence. The rest of the system (LoRa link, PCB, back-end, FreeRTOS integration) was done by other members of the team and is not in this repository.
 
 ---
 
-## Features
+## What the firmware does
 
-- RFID card reading for user identification
-- STM32-based embedded firmware
-- Wireless communication using LoRa
-- Data processing and attendance management
-- Hardware integration between sensors, communication modules, and microcontroller
+1. Initializes the clock, a status LED, the user button and a UART console (USART2, 115200 baud).
+2. Initializes the MFRC522 (SPI + control pins), resets it and checks the SPI link by reading its version register.
+3. Runs a **state machine** that implements the ISO/IEC 14443-A card identification sequence:
+
+| State | Step | Command |
+|---|---|---|
+| 0 | Look for a card in the RF field | `REQA` (0x26, 7-bit frame) |
+| 1 | Anticollision, cascade level 1 | `0x93 0x20` |
+| 2 | Select, cascade level 1 (+ CRC_A) | `0x93 0x70 …` |
+| 3 | Anticollision, cascade level 2 (7-byte UIDs) | `0x95 0x20` |
+| 4 | Select, cascade level 2 (+ CRC_A) | `0x95 0x70 …` |
+| 5 | Print the card UID on the console | — |
+| 6 | Wait until the card is removed, then start again | `REQA` polling |
+
+- Supports **4-byte and 7-byte UIDs** (UID size read from the ATQA answer).
+- **CRC_A** computed in software for the SELECT frames.
+- Every exchange is logged on the UART console, which makes the protocol easy to follow and debug.
 
 ---
 
-## System Architecture
+## Code structure
 
 ```
-+----------------+
-| RFID Card      |
-+-------+--------+
-        |
-        v
-+----------------+
-| RFID Reader    |
-+-------+--------+
-        |
-        v
-+----------------+
-| STM32 MCU      |
-|                |
-| - Card parsing |
-| - Data logic   |
-| - Communication|
-+-------+--------+
-        |
-        v
-+----------------+
-| LoRa Module    |
-+-------+--------+
-        |
-        v
-+----------------+
-| Attendance     |
-| Database / PC  |
-+----------------+
+app/
+  src/main.c        clock setup, init and the card identification state machine
+  src/nfc.c         MFRC522 configuration and NFC_Transceive() (FIFO, commands, IRQ flags)
+  src/crc.c         ISO 14443 CRC_A / CRC_B
+bsp/
+  src/mfrc522.c     low-level MFRC522 driver: GPIO + SPI setup, register read/write
+  src/bsp.c         LED, push button, UART console
+  src/delay.c       blocking delays
+cmsis/              CMSIS device headers and startup code
 ```
 
----
+All peripherals are configured **at register level** (RCC, GPIO, SPI, USART), without the ST HAL.
 
-## Hardware
+### Wiring (MFRC522 → Nucleo-F072RB)
 
-- STM32 microcontroller board
-- RFID reader module
-- RFID cards
-- LoRa communication module
-- Custom electronic connections and peripherals
-
----
-
-## Software
-
-### Embedded firmware
-
-Developed in C using STM32 tools.
-
-Main tasks:
-- Peripheral configuration
-- RFID communication handling
-- Data processing
-- Wireless transmission
-
-### RTOS version (not included)
-
-A FreeRTOS implementation was also developed during the project.
-
-The RTOS architecture separated functionalities into independent tasks such as:
-
-- RFID acquisition task
-- Communication task
-- Data processing task
-- System management task
-
-This improved modularity and allowed better management of concurrent operations.
+| MFRC522 | STM32 |
+|---|---|
+| SCK / MISO / MOSI | PB3 / PB4 / PB5 (SPI1, AF0) |
+| NSS (chip select) | PB8 |
+| RST | PB9 |
+| IRQ | PB10 |
 
 ---
 
-## Skills demonstrated
+## Build and run
 
-- Embedded C programming
-- STM32 firmware development
-- Peripheral communication protocols
-- RFID systems
-- LoRa wireless communication
-- Hardware/software integration
-- Real-time embedded concepts with FreeRTOS
+1. Open the folder as a project in **STM32CubeIDE** (the `.project` / `.cproject` files are included).
+2. Build and flash on a **Nucleo-F072RB**.
+3. Open a serial terminal on the ST-Link virtual COM port at **115200 baud**.
+4. Present an ISO 14443-A card (MIFARE, student card…): the console prints each step and the UID.
 
 ---
 
-## Project context
+## Skills
 
-Academic embedded systems project carried out during my engineering studies in Embedded Systems and Microelectronics.
+Embedded C · STM32 register-level programming · SPI · UART · MFRC522 · ISO/IEC 14443-A (REQA, anticollision, SELECT, CRC_A) · state machines · teamwork on a 7-person project
 
-The project allowed the application of concepts related to microcontrollers, communication interfaces, wireless systems, and real-time programming.
+---
+
+## Author
+
+**Aymeric Duchene**, engineering student in Electronics and Embedded Systems at Polytech Montpellier (France).
+[LinkedIn](https://www.linkedin.com/in/aymeric-duchene) · [GitHub](https://github.com/Aymeric-Dcn)
